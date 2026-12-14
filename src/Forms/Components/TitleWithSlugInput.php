@@ -79,9 +79,7 @@ class TitleWithSlugInput
                         $set($fieldSlug, $slug);
 
                         if ($fieldPermalink && filled($slug)) {
-                            $entityPath = $urlPathEntityType ? '/'.$urlPathEntityType : '';
-                            $permalink = $entityPath.'/'.$slug;
-                            $set($fieldPermalink, $permalink);
+                            $set($fieldPermalink, self::buildPermalink($slug, $urlPathEntityType));
                         }
                     }
 
@@ -108,24 +106,19 @@ class TitleWithSlugInput
         }
 
         if ($titleRuleUniqueParameters) {
-            if (is_array($titleRuleUniqueParameters)) {
-                $table = $titleRuleUniqueParameters['table'] ?? null;
-                $column = $titleRuleUniqueParameters['column'] ?? null;
-                $ignorable = $titleRuleUniqueParameters['ignorable'] ?? null;
-                $ignoreRecord = $titleRuleUniqueParameters['ignoreRecord'] ?? false;
-                $modifyRuleUsing = $titleRuleUniqueParameters['modifyRuleUsing'] ?? null;
+            $table = $titleRuleUniqueParameters['table'] ?? null;
+            $column = $titleRuleUniqueParameters['column'] ?? null;
+            $ignorable = $titleRuleUniqueParameters['ignorable'] ?? null;
+            $ignoreRecord = $titleRuleUniqueParameters['ignoreRecord'] ?? false;
+            $modifyRuleUsing = $titleRuleUniqueParameters['modifyRuleUsing'] ?? null;
 
-                $textInput->unique(
-                    table: $table,
-                    column: $column,
-                    ignorable: $ignorable,
-                    ignoreRecord: $ignoreRecord,
-                    modifyRuleUsing: $modifyRuleUsing,
-                );
-            } else {
-                // Fallback for non-array usage
-                $textInput->unique($titleRuleUniqueParameters);
-            }
+            $textInput->unique(
+                table: $table,
+                column: $column,
+                ignorable: $ignorable,
+                ignoreRecord: $ignoreRecord,
+                modifyRuleUsing: $modifyRuleUsing,
+            );
         }
 
         /** Input: "Slug" (+ view) */
@@ -159,6 +152,17 @@ class TitleWithSlugInput
             ->validationMessages([
                 'unique' => __('core::core.slug_unique'),
             ])
+            ->mutateStateForValidationUsing(function (?string $state, Get $get) use ($slugSlugifier, $fieldTitle): ?string {
+                $state = trim((string) $state);
+
+                if ($state !== '') {
+                    return $state;
+                }
+
+                $slug = self::slugify($slugSlugifier, $get($fieldTitle));
+
+                return $slug === '' ? null : $slug;
+            })
             ->afterStateUpdated(
                 function ($state, Set $set, Get $get, TextInput $component) use ($slugSlugifier, $fieldTitle, $fieldSlug, $fieldPermalink, $urlPathEntityType, $slugAfterStateUpdated) {
                     $text = trim($state) === ''
@@ -169,9 +173,7 @@ class TitleWithSlugInput
                     $set($fieldSlug, $slug);
 
                     if ($fieldPermalink && filled($slug)) {
-                        $entityPath = $urlPathEntityType ? '/'.$urlPathEntityType : '';
-                        $permalink = $entityPath.'/'.$slug;
-                        $set($fieldPermalink, $permalink);
+                        $set($fieldPermalink, self::buildPermalink($slug, $urlPathEntityType));
                     }
 
                     $set($fieldSlug.'_slug_auto_update_disabled', true);
@@ -183,24 +185,19 @@ class TitleWithSlugInput
             );
 
         if ($slugRuleUniqueParameters) {
-            if (is_array($slugRuleUniqueParameters)) {
-                $table = $slugRuleUniqueParameters['table'] ?? null;
-                $column = $slugRuleUniqueParameters['column'] ?? null;
-                $ignorable = $slugRuleUniqueParameters['ignorable'] ?? null;
-                $ignoreRecord = $slugRuleUniqueParameters['ignoreRecord'] ?? false;
-                $modifyRuleUsing = $slugRuleUniqueParameters['modifyRuleUsing'] ?? null;
+            $table = $slugRuleUniqueParameters['table'] ?? null;
+            $column = $slugRuleUniqueParameters['column'] ?? null;
+            $ignorable = $slugRuleUniqueParameters['ignorable'] ?? null;
+            $ignoreRecord = $slugRuleUniqueParameters['ignoreRecord'] ?? false;
+            $modifyRuleUsing = $slugRuleUniqueParameters['modifyRuleUsing'] ?? null;
 
-                $slugInput->unique(
-                    table: $table,
-                    column: $column,
-                    ignorable: $ignorable,
-                    ignoreRecord: $ignoreRecord,
-                    modifyRuleUsing: $modifyRuleUsing,
-                );
-            } else {
-                // Fallback for non-array usage
-                $slugInput->unique($slugRuleUniqueParameters);
-            }
+            $slugInput->unique(
+                table: $table,
+                column: $column,
+                ignorable: $ignorable,
+                ignoreRecord: $ignoreRecord,
+                modifyRuleUsing: $modifyRuleUsing,
+            );
         }
 
         /** Input: "Slug Auto Update Disabled" (Hidden) */
@@ -208,7 +205,22 @@ class TitleWithSlugInput
             ->dehydrated(false);
 
         /** Input: "Permalink" (Hidden) */
-        $hiddenInputPermalink = $fieldPermalink ? Hidden::make($fieldPermalink) : null;
+        $hiddenInputPermalink = $fieldPermalink
+            ? Hidden::make($fieldPermalink)
+                ->dehydrateStateUsing(function (?string $state, Get $get) use ($fieldSlug, $urlPathEntityType): ?string {
+                    if (filled($state)) {
+                        return $state;
+                    }
+
+                    $slug = $get($fieldSlug);
+
+                    if (! filled($slug)) {
+                        return $state;
+                    }
+
+                    return self::buildPermalink($slug, $urlPathEntityType);
+                })
+            : null;
 
         /** Group */
 
@@ -219,6 +231,13 @@ class TitleWithSlugInput
                 $hiddenInputSlugAutoUpdateDisabled,
                 $hiddenInputPermalink,
             ]);
+    }
+
+    protected static function buildPermalink(string $slug, ?string $urlPathEntityType = null): string
+    {
+        $entityPath = $urlPathEntityType ? '/'.$urlPathEntityType : '';
+
+        return $entityPath.'/'.$slug;
     }
 
     /** Fallback slugifier, over-writable with slugSlugifier parameter. */
